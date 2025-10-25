@@ -153,12 +153,6 @@ Now, we can compile the C code
 python setup.py build_ext --inplace --force
 </pre>
 
-To test the setup, we can run - 
-
-<pre>
-puffer train puffer_drive
-</pre>
-
 
 We are now done with the installation 💯 . The next part of the setup is to prepare the folder with required data files and headless rendering.
 
