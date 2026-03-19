@@ -1,0 +1,5 @@
+This script prevents cloud/cluster GPU instances from being reclaimed during low-utilization periods (e.g., between training steps or during data loading). Rather than generating constant dummy load, it monitors live GPU utilization via nvidia-smi and only performs matrix multiplications when utilization drops below a configurable threshold (default: 50%). This minimizes impact on training throughput (SPS).
+
+[This](https://github.com/Aditya-Gupta26/EMERGE-Supplementary/blob/main/gpu_heartbeat.py) python file, along with the [Script](https://github.com/Aditya-Gupta26/EMERGE-Supplementary/blob/main/script_gpu.s) file can be added to your project directory and can be used while launching `sbatch` commands for training runs.
+
+These files serve as sample examples which can be followed. Please modify the files to suit your own custom directory settings.
