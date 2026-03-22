@@ -217,9 +217,131 @@ xvfb-run -s "-screen 0 1280x720x24" ./drive
 
 (If this fails, replace `./drive` with `./visualize`)
 
-We are now done with the setup 😃 . We've provided a step by step example to showcase one way of running Puffer
+We are now done with the setup 😃 . We've provided a step by step example to showcase one way of running Puffer.
 
-## Example
+## Launching Jobs with submit_cluster.py
+
+  For running training experiments, we recommend using `submit_cluster.py` instead of manual `sbatch` scripts. It handles SLURM submission, Singularity
+  container wrapping, code isolation (so rebuilds don't break running jobs), and wandb integration.
+
+  ### Prerequisites
+
+  You need a lightweight login venv (outside the container) with `submitit` and `pyyaml`:
+
+  <pre>
+  python -m venv /scratch/$USER/login_venv
+  source /scratch/$USER/login_venv/bin/activate
+  pip install submitit pyyaml
+  </pre>
+
+  ### Basic Usage
+
+  <pre>
+  source /scratch/$USER/login_venv/bin/activate
+  cd /scratch/$USER/PufferDrive
+
+  python scripts/submit_cluster.py \
+      --save_dir /scratch/$USER/experiments \
+      --compute_config scripts/cluster_configs/nyu_greene.yaml \
+      --program_config scripts/cluster_configs/train_base.yaml \
+      --prefix my_experiment \
+      --container \
+      --container_overlay /scratch/$USER/images/PufferDrive/overlay-50G-10M.ext3
+  </pre>
+
+  This submits a job named `my_experiment_train_base_<hash>` with wandb run name `my_experiment`.
+
+  ### Wandb Integration
+
+  The submit script supports wandb run naming, grouping, and project selection:
+
+  | Argument | Description | Default |
+  |---|---|---|
+  | `--prefix` | Job name prefix, also used as wandb run name | None |
+  | `--wandb-name` | Explicit wandb run name (overrides prefix) | Same as `--prefix` |
+  | `--wandb-group` | Wandb group for organizing related runs | From program config |
+  | `--wandb-project` | Wandb project name | From program config |
+
+  Example with all wandb options:
+
+  <pre>
+  python scripts/submit_cluster.py \
+      --save_dir /scratch/$USER/experiments \
+      --compute_config scripts/cluster_configs/nyu_greene.yaml \
+      --program_config scripts/cluster_configs/train_base.yaml \
+      --prefix single_agent_fargoals \
+      --wandb-group single_agent_experiments \
+      --wandb-project pufferdrive \
+      --container \
+      --container_overlay /scratch/$USER/images/PufferDrive/overlay-50G-10M.ext3 \
+      --args 'env.num_agents=1024' 'train.batch_size=2097152'
+  </pre>
+
+  ### Overriding Training Config
+
+  Use `--args` to override any setting from the program config or drive.ini. Keys use dot notation for sections:
+
+  <pre>
+  --args 'env.num_agents=1024' 'train.batch_size=2097152' 'train.gamma=0.999'
+  </pre>
+
+  To run a hyperparameter sweep, use colon-separated values (one job per combination):
+
+  <pre>
+  --args 'train.seed=42:55:1' 'train.gamma=0.98:0.999'
+  </pre>
+
+  ### Before Launching: Rebuild
+
+  Always pull the latest code and rebuild the C extension on a **compute node** before launching. Do not build on the login node — nvcc uses too much memory
+   and gets OOM-killed.
+
+  <pre>
+  cd /scratch/$USER/PufferDrive
+  git pull origin &lt;branch&gt;
+
+  srun --account=&lt;account&gt; --partition=l40s_public,h200_public \
+      --cpus-per-task=4 --mem=16gb --time=10 --gres=gpu:1 \
+      singularity exec --nv \
+      --overlay /scratch/$USER/images/PufferDrive/overlay-50G-10M.ext3:ro \
+      /share/apps/images/cuda12.8.1-cudnn9.8.0-ubuntu24.04.2.sif \
+      bash -c 'source /ext3/env.sh && export TORCH_CUDA_ARCH_LIST="8.0;9.0" && python setup.py build_ext --inplace --force'
+  </pre>
+
+  Set `TORCH_CUDA_ARCH_LIST` to include `8.0` (A100/L40S) and `9.0` (H200) since SLURM may schedule on either partition.
+
+  ### Monitoring Jobs
+
+  <pre>
+  # Check job status
+  squeue -u $USER
+
+  # View training output
+  tail -20 /scratch/$USER/experiments/&lt;job_name&gt;/submitit/&lt;job_id&gt;_0_log.out
+
+  # View errors
+  tail -20 /scratch/$USER/experiments/&lt;job_name&gt;/submitit/&lt;job_id&gt;_0_log.err
+
+  # Find wandb run URL
+  grep 'View run' /scratch/$USER/experiments/&lt;job_name&gt;/submitit/&lt;job_id&gt;_0_log.err
+  </pre>
+
+  ### Dry Run
+
+  To preview the commands without submitting:
+
+  <pre>
+  python scripts/submit_cluster.py \
+      --save_dir /scratch/$USER/experiments \
+      --compute_config scripts/cluster_configs/nyu_greene.yaml \
+      --program_config scripts/cluster_configs/train_base.yaml \
+      --prefix my_test \
+      --container \
+      --container_overlay /scratch/$USER/images/PufferDrive/overlay-50G-10M.ext3 \
+      --dry
+  </pre>
+
+## Srun Example
 
  - Login to your HPC account
  - Navigate to your base repository location (eg - `\scratch\$USER\PufferDrive`)
